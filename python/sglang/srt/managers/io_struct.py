@@ -20,6 +20,7 @@ import copy
 import uuid
 from dataclasses import dataclass, field
 from enum import Enum
+import numpy as np
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 
 from sglang.srt.lora.lora_registry import LoRARef
@@ -688,7 +689,7 @@ class BatchTokenIDOut:
     output_token_ids_logprobs_idx: List[List]
 
     # Hidden states
-    output_hidden_states: List[List[float]]
+    output_hidden_states: List[np.ndarray]
 
 
 @dataclass
@@ -735,7 +736,7 @@ class BatchStrOut:
     output_token_ids_logprobs_idx: List[List]
 
     # Hidden states
-    output_hidden_states: List[List[float]]
+    output_hidden_states: List[np.ndarray]
 
 
 @dataclass

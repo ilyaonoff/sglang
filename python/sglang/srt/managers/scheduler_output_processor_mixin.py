@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+import torch
 from typing import TYPE_CHECKING, List, Optional, Tuple, Union
 
 from sglang.srt.disaggregation.utils import DisaggregationMode
@@ -120,9 +121,10 @@ class SchedulerOutputProcessorMixin:
                                     + req.extend_input_len
                                 )
                             ]
+                            .to(torch.float32)
                             .cpu()
                             .clone()
-                            .tolist()
+                            .numpy()
                         )
 
                     if req.grammar is not None:
