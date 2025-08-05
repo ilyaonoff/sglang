@@ -44,11 +44,13 @@ class SchedulerOutputProcessorMixin:
                 next_token_ids,
                 extend_input_len_per_req,
                 extend_logprob_start_len_per_req,
+                extend_hidden_states_start_len_per_req
             ) = (
                 result.logits_output,
                 result.next_token_ids,
                 result.extend_input_len_per_req,
                 result.extend_logprob_start_len_per_req,
+                result.extend_hidden_states_start_len_per_req
             )
 
             if self.enable_overlap:
@@ -114,12 +116,16 @@ class SchedulerOutputProcessorMixin:
                         req.return_hidden_states
                         and logits_output.hidden_states is not None
                     ):
+                        assert extend_hidden_states_start_len_per_req is not None
+                        assert extend_input_len_per_req is not None
+                        extend_hidden_states_start_len = extend_hidden_states_start_len_per_req[i]
+                        extend_input_len = extend_input_len_per_req[i]
+                        num_hidden_states = extend_input_len - extend_hidden_states_start_len
+
+                        hidden_state_offset += extend_input_len
                         req.hidden_states.append(
                             logits_output.hidden_states[
-                                hidden_state_offset : (
-                                    hidden_state_offset := hidden_state_offset
-                                    + req.extend_input_len
-                                )
+                                hidden_state_offset - num_hidden_states : hidden_state_offset
                             ]
                             .to(torch.float32)
                             .cpu()
@@ -166,6 +172,23 @@ class SchedulerOutputProcessorMixin:
                             )
                             logprob_pt += num_input_logprobs
 
+                    if req.return_hidden_states and logits_output.hidden_states is not None:
+                        assert extend_hidden_states_start_len_per_req is not None
+                        assert extend_input_len_per_req is not None
+                        extend_hidden_states_start_len = extend_hidden_states_start_len_per_req[i]
+                        extend_input_len = extend_input_len_per_req[i]
+                        hidden_state_offset += extend_input_len
+                        if extend_hidden_states_start_len < extend_input_len:
+                            num_hidden_states = extend_input_len - extend_hidden_states_start_len
+                            req.hidden_states.append(
+                                logits_output.hidden_states[
+                                    hidden_state_offset - num_hidden_states : hidden_state_offset
+                                ]
+                                .to(torch.float32)
+                                .cpu()
+                                .clone()
+                                .numpy()
+                            )
             self.set_next_batch_sampling_info_done(batch)
 
         else:  # embedding or reward model

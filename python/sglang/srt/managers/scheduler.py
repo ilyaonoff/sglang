@@ -174,6 +174,7 @@ class GenerationBatchResult:
     next_token_ids: Optional[List[int]]
     extend_input_len_per_req: List[int]
     extend_logprob_start_len_per_req: List[int]
+    extend_hidden_states_start_len_per_req: List[int]
     bid: int
     can_run_cuda_graph: bool
 
@@ -839,6 +840,9 @@ class Scheduler(
                                     "next_token_ids": next_token_ids,
                                 }
                             )
+                        if self.cur_batch.return_hidden_states:
+                            # TODO: do we need here logits_output.hidden_states ?
+                            pp_outputs["extend_hidden_states_start_len_per_req"] = result.extend_hidden_states_start_len_per_req
                         # send the output from the last round to let the next stage worker run post processing
                         self.pp_group.send_tensor_dict(
                             pp_outputs.tensors,
@@ -873,6 +877,9 @@ class Scheduler(
                         ),
                         extend_logprob_start_len_per_req=next_pp_outputs.tensors.get(
                             "extend_logprob_start_len_per_req", None
+                        ),
+                        extend_hidden_states_start_len_per_req=next_pp_outputs.get(
+                            "extend_hidden_states_start_len_per_req", None
                         ),
                         bid=bids[next_mb_id],
                         can_run_cuda_graph=result.can_run_cuda_graph,
@@ -1142,6 +1149,18 @@ class Scheduler(
             req.set_finish_with_abort(error_msg)
             self._add_request_to_queue(req)
             return
+        
+        if recv_req.hidden_states_start_len == -1 or not recv_req.return_hidden_states:
+            req.hidden_states_start_len = len(req.origin_input_ids) - 1
+        else:
+            req.hidden_states_start_len = recv_req.hidden_states_start_len
+
+        if req.hidden_states_start_len >= len(req.origin_input_ids):
+            error_msg = f"{req.hidden_states_start_len=} is higher than the number of input tokens {len(req.origin_input_ids)=}. Please use a smaller hidden_states_start_len."
+            req.hidden_states_start_len = len(req.origin_input_ids) - 1
+            req.set_finish_with_abort(error_msg)
+            self._add_request_to_queue(req)
+            return
 
         req.sampling_params.max_new_tokens = min(
             (
@@ -1267,6 +1286,7 @@ class Scheduler(
 
         # Copy more attributes
         req.logprob_start_len = len(req.origin_input_ids) - 1
+        req.hidden_states_start_len = len(req.origin_input_ids) - 1
         self._add_request_to_queue(req)
 
     def self_check_during_idle(self):
@@ -1694,7 +1714,7 @@ class Scheduler(
             # These 2 values are needed for processing the output, but the values can be
             # modified by overlap schedule. So we have to copy them here so that
             # we can use the correct values in output processing.
-            if batch.return_logprob or self.spec_algorithm.is_eagle():
+            if batch.return_hidden_states or batch.return_logprob or self.spec_algorithm.is_eagle():
                 extend_input_len_per_req = [req.extend_input_len for req in batch.reqs]
             else:
                 extend_input_len_per_req = None
@@ -1704,6 +1724,13 @@ class Scheduler(
                 ]
             else:
                 extend_logprob_start_len_per_req = None
+            
+            if batch.return_hidden_states:
+                extend_hidden_states_start_len_per_req = [
+                    req.extend_hidden_states_start_len for req in batch.reqs
+                ]
+            else:
+                extend_hidden_states_start_len_per_req = None
 
             ret = GenerationBatchResult(
                 logits_output=logits_output if self.pp_group.is_last_rank else None,
@@ -1715,6 +1742,7 @@ class Scheduler(
                 next_token_ids=next_token_ids if self.pp_group.is_last_rank else None,
                 extend_input_len_per_req=extend_input_len_per_req,
                 extend_logprob_start_len_per_req=extend_logprob_start_len_per_req,
+                extend_hidden_states_start_len_per_req=extend_hidden_states_start_len_per_req,
                 bid=bid,
                 can_run_cuda_graph=can_run_cuda_graph,
             )

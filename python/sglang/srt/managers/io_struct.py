@@ -115,6 +115,7 @@ class GenerateReqInput:
 
     # Whether to return hidden states
     return_hidden_states: Union[List[bool], bool] = False
+    hidden_states_start_len: Optional[Union[List[int], int]] = None
 
     # For disaggregated inference
     bootstrap_host: Optional[Union[List[str], str]] = None
@@ -234,6 +235,8 @@ class GenerateReqInput:
             self.top_logprobs_num = 0
         if not self.token_ids_logprob:  # covers both None and []
             self.token_ids_logprob = None
+        if self.hidden_states_start_len is None:
+            self.hidden_states_start_len = -1
 
     def _normalize_batch_inputs(self):
         """Normalize inputs for a batch of examples, including parallel sampling expansion."""
@@ -253,6 +256,7 @@ class GenerateReqInput:
         self._normalize_audio_data(num)
         self._normalize_sampling_params(num)
         self._normalize_logprob_params(num)
+        self._normalize_hidden_states_params(num)
         self._normalize_custom_logit_processor(num)
 
     def _expand_inputs(self, num):
@@ -405,6 +409,24 @@ class GenerateReqInput:
             raise ValueError(
                 "Cannot use list token_ids_logprob with parallel_sample_num > 1"
             )
+    
+    def _normalize_hidden_states_params(self, num):
+        # Helper function to normalize a parameter
+        def normalize_param(param, default_value, param_name):
+            if param is None:
+                return [default_value] * num
+            elif not isinstance(param, list):
+                return [param] * num
+            else:
+                if self.parallel_sample_num > 1:
+                    raise ValueError(
+                        f"Cannot use list {param_name} with parallel_sample_num > 1"
+                    )
+                return param
+
+        self.hidden_states_start_len = normalize_param(
+            self.hidden_states_start_len, -1, "hidden_states_start_len"
+        )
 
     def _normalize_custom_logit_processor(self, num):
         """Normalize custom logit processor for batch processing."""
@@ -461,6 +483,11 @@ class GenerateReqInput:
                 if isinstance(self.return_hidden_states, list)
                 else self.return_hidden_states
             ),
+            hidden_states_start_len=(
+                self.hidden_states_start_len[i]
+                if isinstance(self.hidden_states_start_len, list)
+                else self.hidden_states_start_len
+            ),
             # if `__getitem__` is called, the bootstrap_host, bootstrap_port, bootstrap_room must be a list
             bootstrap_host=(
                 self.bootstrap_host[i] if self.bootstrap_host is not None else None
@@ -515,6 +542,7 @@ class TokenizedGenerateReqInput:
 
     # Whether to return hidden states
     return_hidden_states: bool = False
+    hidden_states_start_len: Optional[int] = None
 
     # For disaggregated inference
     bootstrap_host: Optional[str] = None

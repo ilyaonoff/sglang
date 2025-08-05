@@ -205,6 +205,7 @@ class ForwardBatch:
     extend_seq_lens_cpu: Optional[List[int]] = None
     extend_logprob_start_lens_cpu: Optional[List[int]] = None
     extend_input_logprob_token_ids_gpu: Optional[torch.Tensor] = None
+    extend_hidden_states_start_lens_cpu: Optional[List[int]] = None
 
     # For split prefill
     # intermediate values for split prefill
@@ -433,6 +434,7 @@ class ForwardBatch:
             ret.extend_prefix_lens_cpu = batch.extend_prefix_lens
             ret.extend_seq_lens_cpu = batch.extend_seq_lens
             ret.extend_logprob_start_lens_cpu = batch.extend_logprob_start_lens
+            ret.extend_hidden_states_start_lens_cpu = batch.extend_hidden_states_start_lens
 
         if model_runner.model_is_mrope:
             ret._compute_mrope_positions(model_runner, batch)

@@ -466,6 +466,7 @@ class Req:
         self.sampling_params = sampling_params
         self.custom_logit_processor = custom_logit_processor
         self.return_hidden_states = return_hidden_states
+        self.hidden_states_start_len = 0
         self.lora_path = lora_path
 
         # Memory pool info
@@ -508,6 +509,7 @@ class Req:
         self.extend_input_len = 0
         # The relative logprob_start_len in an extend batch
         self.extend_logprob_start_len = 0
+        self.extend_hidden_states_start_len = 0
         self.last_node: Any = None
         self.last_host_node: Any = None
         self.host_hit_length = 0
@@ -659,6 +661,9 @@ class Req:
 
         if self.return_logprob:
             max_prefix_len = min(max_prefix_len, self.logprob_start_len)
+            
+        if self.return_hidden_states:
+            max_prefix_len = min(max_prefix_len, self.hidden_states_start_len)
 
         max_prefix_len = max(max_prefix_len, 0)
         return self.fill_ids[:max_prefix_len]
@@ -746,6 +751,7 @@ class Req:
         self.temp_input_top_logprobs_val = None
         self.temp_input_top_logprobs_idx = None
         self.extend_logprob_start_len = 0
+        self.extend_hidden_states_start_len = 0
         self.is_chunked = 0
         self.req_pool_idx = None
         self.already_computed = 0
@@ -868,6 +874,7 @@ class ScheduleBatch(ScheduleBatchDisaggregationDecodeMixin):
     extend_num_tokens: Optional[int] = None
     decoding_reqs: List[Req] = None
     extend_logprob_start_lens: List[int] = None
+    extend_hidden_states_start_lens: List[int] = None
     # It comes empty list if logprob is not required.
     extend_input_logprob_token_ids: Optional[torch.Tensor] = None
 
@@ -1193,6 +1200,15 @@ class ScheduleBatch(ScheduleBatchDisaggregationDecodeMixin):
                 )
             else:
                 req.extend_logprob_start_len = 0
+                
+            if req.hidden_states_start_len >= pre_len:
+                req.extend_hidden_states_start_len = min(
+                    req.hidden_states_start_len - pre_len,
+                    req.extend_input_len,
+                    req.seqlen - 1
+                )
+            else:
+                req.extend_hidden_states_start_len = 0
 
             if self.return_logprob:
                 # Find input logprob token ids.
@@ -1278,6 +1294,7 @@ class ScheduleBatch(ScheduleBatchDisaggregationDecodeMixin):
             self.token_ids_logprobs = [r.token_ids_logprob for r in reqs]
 
         self.extend_logprob_start_lens = [r.extend_logprob_start_len for r in reqs]
+        self.extend_hidden_states_start_lens = [r.extend_hidden_states_start_len for r in reqs]
         self.extend_num_tokens = extend_num_tokens
         self.prefix_lens = prefix_lens
         self.extend_lens = extend_lens
@@ -1348,6 +1365,8 @@ class ScheduleBatch(ScheduleBatchDisaggregationDecodeMixin):
         self.extend_num_tokens += running_bs
         # TODO (lianmin): Revisit this. It should be seq_len - 1
         self.extend_logprob_start_lens.extend([0] * running_bs)
+        # TODO
+        self.extend_hidden_states_start_lens.extend([0] * running_bs)
 
     def new_page_count_next_decode(self):
         page_size = self.token_to_kv_pool_allocator.page_size
@@ -1684,11 +1703,12 @@ class ScheduleBatch(ScheduleBatchDisaggregationDecodeMixin):
         self, seq_lens_cpu_cache: Optional[torch.Tensor] = None
     ) -> ModelWorkerBatch:
         if self.forward_mode.is_decode_or_idle():
-            extend_seq_lens = extend_prefix_lens = extend_logprob_start_lens = None
+            extend_seq_lens = extend_prefix_lens = extend_logprob_start_lens = extend_hidden_states_start_lens = None
         else:
             extend_seq_lens = self.extend_lens
             extend_prefix_lens = self.prefix_lens
             extend_logprob_start_lens = self.extend_logprob_start_lens
+            extend_hidden_states_start_lens = self.extend_hidden_states_start_lens
 
         if self.forward_mode.is_decode_or_idle():
             attention_backend_str = global_server_args_dict["decode_attention_backend"]
@@ -1744,6 +1764,7 @@ class ScheduleBatch(ScheduleBatchDisaggregationDecodeMixin):
             extend_seq_lens=extend_seq_lens,
             extend_prefix_lens=extend_prefix_lens,
             extend_logprob_start_lens=extend_logprob_start_lens,
+            extend_hidden_states_start_lens=extend_hidden_states_start_lens,
             multimodal_inputs=self.multimodal_inputs,
             encoder_cached=self.encoder_cached,
             encoder_lens=self.encoder_lens,
@@ -1878,6 +1899,7 @@ class ModelWorkerBatch:
     extend_seq_lens: Optional[List[int]]
     extend_prefix_lens: Optional[List[int]]
     extend_logprob_start_lens: Optional[List[int]]
+    extend_hidden_states_start_lens: Optional[List[int]]
     extend_input_logprob_token_ids: Optional[torch.Tensor]
 
     # For multimodal
