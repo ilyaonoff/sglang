@@ -4,6 +4,7 @@ import logging
 import threading
 import time
 import torch
+import numpy as np
 from typing import TYPE_CHECKING, List, Optional, Tuple, Union
 
 from sglang.srt.disaggregation.utils import DisaggregationMode
@@ -682,7 +683,7 @@ class SchedulerOutputProcessorMixin:
                 if req.return_hidden_states:
                     if output_hidden_states is None:
                         output_hidden_states = []
-                    output_hidden_states.append(req.hidden_states)
+                    output_hidden_states.append(np.concatenate(req.hidden_states, axis=0))
 
             if (
                 req.finished()
